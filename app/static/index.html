@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetMap • Topologia & Planta Baixa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background-color: #070d19; color: #e2e8f0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    @keyframes dashMove { to { stroke-dashoffset: -24; } }
+    .link-animated { stroke-dasharray: 5 5; animation: dashMove 1.4s linear infinite; }
+    .pulse-ring { animation: pulseRing 2s infinite; }
+    @keyframes pulseRing {
+      0% { transform: scale(0.9); opacity: 0.75; }
+      70% { transform: scale(1.75); opacity: 0; }
+      100% { transform: scale(1.75); opacity: 0; }
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- TOPBAR -->
+  <header class="h-12 bg-[#0b1324] border-b border-slate-800/80 px-4 flex items-center justify-between gap-4 shrink-0">
+    <div class="flex items-center gap-3">
+      <span class="text-cyan-400 font-bold tracking-wider text-sm mono">NETMAP LAB</span>
+      <span class="text-slate-600">|</span>
+      <span id="header-floor-title" class="text-xs text-slate-300 font-medium">PLANTA DO ANDAR • 9º andar</span>
+    </div>
+
+    <div class="hidden md:flex items-center gap-5 text-xs mono">
+      <div><span id="kpi-total-aps" class="font-bold text-white">0</span> <span class="text-slate-400">APs</span></div>
+      <div><span id="kpi-total-sw" class="font-bold text-white">0</span> <span class="text-slate-400">switches</span></div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="kpi-online-sw" class="text-emerald-400 font-semibold">0/0 sw online</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="kpi-online-aps" class="text-emerald-400 font-semibold">0/0 APs online</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <div class="relative">
+        <input id="search-input" type="text" placeholder="Buscar AP, switch, IP..."
+               class="bg-[#070d19] border border-slate-700/80 focus:border-cyan-500 outline-none rounded px-3 py-1 text-xs w-52 text-slate-200 placeholder-slate-500" />
+        <span class="mono text-[10px] text-slate-500 absolute right-2 top-1.5">Ctrl K</span>
+      </div>
+      <button onclick="openDeviceModal(null)" class="bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs px-2.5 py-1 rounded transition">
+        + Nó / IP
+      </button>
+    </div>
+  </header>
+
+  <!-- ÁREA PRINCIPAL -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- SIDEBAR ESQUERDA -->
+    <aside class="w-60 bg-[#0b1324] border-r border-slate-800/80 p-3 flex flex-col justify-between shrink-0 z-10 overflow-y-auto">
+      <div class="space-y-4">
+        <div class="bg-[#0e192e] border border-slate-800 rounded-lg p-2.5">
+          <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2 mono">
+            <span>PRÉDIO</span>
+            <span>3 ANDARES</span>
+          </div>
+          <div id="floor-list" class="space-y-1.5"></div>
+        </div>
+
+        <div class="space-y-1.5">
+          <button id="btn-mode-blueprint" onclick="setViewMode('blueprint')"
+                  class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+            Blueprint
+          </button>
+          <button id="btn-mode-original" onclick="setViewMode('original')"
+                  class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-[#0e192e] text-slate-400 hover:text-slate-200 border border-slate-800">
+            Planta original
+          </button>
+          <button id="btn-toggle-links" onclick="toggleLinks()"
+                  class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            Ligações: ON
+          </button>
+          <button onclick="openUploadPlanModal()"
+                  class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-[#0e192e] text-slate-300 hover:border-cyan-500/40 border border-slate-800">
+            ↑ Subir Planta (SVG/PNG)
+          </button>
+        </div>
+
+        <div class="bg-[#0e192e]/70 border border-slate-800/80 rounded-lg p-2.5 text-[11px] space-y-1.5">
+          <div class="text-slate-400 font-semibold mono text-[10px]">LEGENDA</div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-slate-300">online</span></div>
+          <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="text-slate-300">sem resposta</span></div>
+          <p class="text-[10px] text-slate-500 pt-1">Arraste um ícone para reposicionar ou clique para editar IP / Switch / SNMP.</p>
+        </div>
+      </div>
+
+      <div class="text-[11px] text-slate-500 mono border-t border-slate-800/80 pt-2">
+        EVE-NG Ready • Ping 5s + SNMP
+      </div>
+    </aside>
+
+    <!-- CANVAS CENTRAL -->
+    <main id="canvas-viewport" class="flex-1 relative bg-[#070d19] overflow-hidden">
+      <div id="canvas-stage" class="w-full h-full flex items-center justify-center">
+        <div id="map-container" class="relative w-[1000px] h-[580px] shadow-2xl border border-slate-800/70 rounded bg-[#0b1526]">
+          <div id="blueprint-layer" class="w-full h-full"></div>
+          <img id="original-layer" class="w-full h-full object-contain hidden" alt="Planta original" />
+          <svg id="links-layer" viewBox="0 0 1000 580" class="absolute inset-0 w-full h-full pointer-events-none"></svg>
+          <div id="nodes-layer" class="absolute inset-0 w-full h-full"></div>
+        </div>
+      </div>
+
+      <div class="absolute bottom-4 right-4 flex flex-col gap-1 bg-[#0b1324] border border-slate-800 rounded-lg p-1 text-xs mono z-10">
+        <button onclick="adjustZoom(0.15)" class="w-7 h-7 hover:bg-slate-800 rounded text-slate-300">+</button>
+        <button onclick="adjustZoom(-0.15)" class="w-7 h-7 hover:bg-slate-800 rounded text-slate-300">-</button>
+        <button onclick="resetZoom()" class="w-7 h-7 hover:bg-slate-800 rounded text-slate-400 text-[10px]">1:1</button>
+      </div>
+    </main>
+
+    <!-- DRAWER LATERAL DIREITO -->
+    <aside id="inspector-drawer" class="hidden w-80 bg-[#0b1324] border-l border-slate-800 p-4 overflow-y-auto shrink-0 z-20 space-y-4">
+      <div class="flex items-start justify-between border-b border-slate-800 pb-3">
+        <div>
+          <div id="insp-category" class="text-[10px] mono text-cyan-400 uppercase tracking-wider">ACCESS POINT</div>
+          <h2 id="insp-name" class="text-xl font-bold text-white mono mt-0.5">9A-AP02</h2>
+          <div class="flex items-center gap-2 mt-1.5">
+            <span id="insp-profile" class="text-[11px] px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">Perfil</span>
+            <span id="insp-ip" class="text-[11px] mono text-slate-400">127.0.0.1</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button onclick="editSelectedDevice()" class="text-xs px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">Editar</button>
+          <button onclick="closeInspector()" class="text-slate-400 hover:text-white text-sm px-2 py-1">✕</button>
+        </div>
+      </div>
+
+      <div class="bg-[#0e192e] border border-slate-800 rounded-lg p-3 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span id="insp-status-badge" class="text-xs font-semibold mono text-emerald-400">● ONLINE</span>
+          <span id="insp-latency" class="text-lg font-bold mono text-white">-- ms</span>
+        </div>
+        <div id="insp-ping-bars" class="h-12 flex items-end gap-[2px] pt-1"></div>
+        <div class="flex justify-between text-[10px] mono text-slate-500">
+          <span>30 pings</span>
+          <span>agora</span>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <div class="text-[10px] mono text-slate-400 uppercase">Onde fica</div>
+        <div id="insp-location" class="text-xs text-slate-200 font-medium">Área de trabalho</div>
+      </div>
+
+      <div id="insp-ssids-box" class="space-y-1.5">
+        <div class="text-[10px] mono text-slate-400 uppercase">Redes Wi-Fi</div>
+        <div id="insp-ssids" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <div id="insp-uplink-box" class="bg-[#0e192e] border border-slate-800 rounded-lg p-3 space-y-2">
+        <div class="text-[10px] mono text-slate-400 uppercase">Ligação no Switch</div>
+        <div class="flex items-center justify-between">
+          <span id="insp-sw-name" class="text-sm font-bold mono text-emerald-400">S94</span>
+          <span id="insp-sw-ping" class="text-xs mono text-slate-400">-- ms</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-800/80">
+          <div><span class="text-slate-500 block text-[10px]">Porta</span><span id="insp-sw-port" class="mono text-slate-200">--</span></div>
+          <div><span class="text-slate-500 block text-[10px]">Rack</span><span id="insp-sw-rack" class="text-slate-200 truncate block">--</span></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 text-xs bg-[#0e192e]/60 border border-slate-800/80 rounded-lg p-3">
+        <div><span class="text-slate-500 block text-[10px]">Modelo</span><span id="insp-model" class="mono text-slate-300">--</span></div>
+        <div><span class="text-slate-500 block text-[10px]">Serial</span><span id="insp-serial" class="mono text-slate-300">--</span></div>
+      </div>
+
+      <button onclick="deleteSelectedDevice()" class="w-full py-1.5 rounded border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs">
+        Remover Equipamento
+      </button>
+    </aside>
+  </div>
+
+  <!-- MODAL CRIAR / EDITAR NÓ + SNMP -->
+  <div id="modal-device" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4">
+    <div class="bg-[#0b1324] border border-slate-700 rounded-xl p-5 w-full max-w-lg space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-device-title" class="text-sm font-bold mono text-cyan-400">CADASTRAR NÓ / IP (EVE-NG)</h3>
+        <button onclick="closeDeviceModal()" class="text-slate-400 hover:text-white text-xs">✕</button>
+      </div>
+
+      <!-- Barra de Consulta SNMP -->
+      <div class="bg-[#070d19] border border-slate-800 rounded-lg p-2.5 flex items-center gap-2 text-xs">
+        <input id="dev-ip" class="flex-1 bg-[#0b1324] border border-slate-700 rounded px-2.5 py-1.5 mono" placeholder="IP (ex: 192.168.50.11)" />
+        <input id="snmp-comm" class="w-24 bg-[#0b1324] border border-slate-700 rounded px-2 py-1.5 mono" value="public" placeholder="community" />
+        <button onclick="probeSnmp()" id="btn-snmp-probe" class="px-2.5 py-1.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 whitespace-nowrap">
+          Consultar SNMP
+        </button>
+      </div>
+      <div id="snmp-feedback" class="hidden text-[11px] mono px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-300"></div>
+
+      <div class="grid grid-cols-2 gap-2.5 text-xs">
+        <div>
+          <label class="text-slate-400 block mb-1">Nome</label>
+          <input id="dev-name" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5 mono" placeholder="9A-AP08" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Tipo</label>
+          <select id="dev-type" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5">
+            <option value="AP">AP</option>
+            <option value="SWITCH">SWITCH</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Switch de Uplink</label>
+          <select id="dev-uplink" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5 mono">
+            <option value="">-- Nenhum --</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Porta do Switch</label>
+          <input id="dev-port" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5 mono" placeholder="Gi0/16 ou 16" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Localização</label>
+          <input id="dev-loc" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5" value="Área de trabalho • 9º andar" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Rack</label>
+          <input id="dev-rack" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5" value="Rack Principal" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Modelo</label>
+          <input id="dev-model" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5 mono" value="EVE-NG Node" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Serial</label>
+          <input id="dev-serial" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5 mono" value="LAB-001" />
+        </div>
+        <div class="col-span-2">
+          <label class="text-slate-400 block mb-1">SSIDs (separados por vírgula, apenas AP)</label>
+          <input id="dev-ssids" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5 mono" value="Portable,ADMCV,CONSULTING" />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+        <button onclick="closeDeviceModal()" class="px-3 py-1.5 text-xs text-slate-400 hover:text-white">Cancelar</button>
+        <button onclick="submitDeviceForm()" class="px-4 py-1.5 text-xs bg-cyan-500 text-slate-950 font-semibold rounded">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL UPLOAD DE PLANTA -->
+  <div id="modal-upload-plan" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4">
+    <div class="bg-[#0b1324] border border-slate-700 rounded-xl p-5 w-full max-w-md space-y-3 text-xs">
+      <h3 class="text-sm font-bold mono text-cyan-400">ENVIAR PLANTA BAIXA DO ANDAR</h3>
+      <div>
+        <label class="text-slate-400 block mb-1">Camada de destino</label>
+        <select id="plan-mode" class="w-full bg-[#070d19] border border-slate-700 rounded px-2.5 py-1.5">
+          <option value="blueprint">Blueprint (arquivo .SVG)</option>
+          <option value="original">Planta original (imagem .PNG / .JPG)</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-slate-400 block mb-1">Arquivo</label>
+        <input id="plan-file" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" class="w-full text-slate-300" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeUploadPlanModal()" class="px-3 py-1.5 text-slate-400 hover:text-white">Cancelar</button>
+        <button onclick="submitPlanUpload()" class="px-4 py-1.5 bg-cyan-500 text-slate-950 font-semibold rounded">Enviar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentFloorId = 9;
+    let currentData = null;
+    let selectedDeviceId = null;
+    let editingDeviceId = null;
+    let showLinks = true;
+    let viewMode = 'blueprint';
+    let zoomScale = 1.0;
+    let draggingDevice = null;
+    let didDrag = false;
+
+    async function fetchMap(floorId = currentFloorId) {
+      const res = await fetch(`/api/floors/${floorId}/map`);
+      if (!res.ok) return;
+      currentData = await res.json();
+      renderAll();
+    }
+
+    function renderAll() {
+      if (!currentData) return;
+      const { floor, floors, summary, devices, links } = currentData;
+
+      document.getElementById('header-floor-title').textContent = `PLANTA DO ANDAR • ${floor.name}`;
+      document.getElementById('kpi-total-aps').textContent = summary.total_aps;
+      document.getElementById('kpi-total-sw').textContent = summary.total_switches;
+      document.getElementById('kpi-online-sw').textContent = `${summary.online_switches}/${summary.total_switches} sw online`;
+      document.getElementById('kpi-online-aps').textContent = `${summary.online_aps}/${summary.total_aps} APs online`;
+
+      document.getElementById('floor-list').innerHTML = floors.map(fl => {
+        const active = fl.id === floor.id;
+        return `
+          <button onclick="selectFloor(${fl.id})"
+            class="w-full text-left px-2.5 py-2 rounded border transition ${
+              active
+                ? 'bg-cyan-500/15 border-cyan-500/40 text-white'
+                : 'bg-[#070d19]/60 border-slate-800/70 text-slate-400 hover:text-slate-200'
+            }">
+            <div class="text-xs font-bold mono">${fl.name}</div>
+            <div class="text-[10px] text-slate-400 mono">${fl.subtitle}</div>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('blueprint-layer').innerHTML = floor.blueprint_svg || '';
+      const origImg = document.getElementById('original-layer');
+      if (viewMode === 'original' && floor.original_image_url) {
+        origImg.src = floor.original_image_url;
+        origImg.classList.remove('hidden');
+        document.getElementById('blueprint-layer').classList.add('hidden');
+      } else {
+        origImg.classList.add('hidden');
+        document.getElementById('blueprint-layer').classList.remove('hidden');
+      }
+
+      const linksLayer = document.getElementById('links-layer');
+      if (showLinks) {
+        linksLayer.innerHTML = links.map(lk => {
+          const color = lk.active ? '#34d399' : '#f43f5e';
+          const midY = (lk.source_y + lk.target_y) / 2;
+          const d = `M ${lk.source_x} ${lk.source_y} Q ${(lk.source_x + lk.target_x) / 2} ${midY - 20} ${lk.target_x} ${lk.target_y}`;
+          return `<path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" class="link-animated" opacity="0.85" />`;
+        }).join('');
+      } else {
+        linksLayer.innerHTML = '';
+      }
+
+      const query = document.getElementById('search-input').value.trim().toLowerCase();
+      document.getElementById('nodes-layer').innerHTML = devices.map(dev => {
+        const isMatch = !query ||
+          dev.name.toLowerCase().includes(query) ||
+          dev.ip_address.toLowerCase().includes(query) ||
+          (dev.location_label || '').toLowerCase().includes(query);
+
+        const online = Boolean(dev.is_online);
+        const dotColor = online ? 'bg-emerald-400' : 'bg-rose-500';
+        const ringColor = online ? 'border-emerald-400' : 'border-rose-500';
+        const selectedRing = dev.id === selectedDeviceId ? 'ring-2 ring-cyan-400' : '';
+
+        if (dev.device_type === 'SWITCH') {
+          return `
+            <div onmousedown="startDrag(event, ${dev.id})"
+                 onclick="onNodeClick(event, ${dev.id})"
+                 style="left:${dev.coord_x}px; top:${dev.coord_y}px;"
+                 class="absolute -translate-x-1/2 -translate-y-1/2 cursor-grab active:cursor-grabbing ${isMatch ? 'opacity-100' : 'opacity-25'}">
+              <div class="px-1.5 py-0.5 rounded bg-[#0f243d] border ${online ? 'border-emerald-500/60 text-emerald-300' : 'border-rose-500/60 text-rose-300'} text-[10px] mono font-bold shadow ${selectedRing}">
+                ${dev.name}
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div onmousedown="startDrag(event, ${dev.id})"
+               onclick="onNodeClick(event, ${dev.id})"
+               style="left:${dev.coord_x}px; top:${dev.coord_y}px;"
+               class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-grab active:cursor-grabbing ${isMatch ? 'opacity-100' : 'opacity-25'}">
+            <div class="relative flex items-center justify-center w-6 h-6">
+              ${online ? `<span class="absolute inset-0 rounded-full border ${ringColor} pulse-ring"></span>` : ''}
+              <span class="w-3.5 h-3.5 rounded-full ${dotColor} border-2 border-[#070d19] shadow ${selectedRing}"></span>
+            </div>
+            <span class="mt-0.5 px-1.5 py-[1px] rounded bg-[#070d19]/90 border border-slate-700/80 text-[10px] mono text-slate-200 whitespace-nowrap">
+              ${dev.name}
+            </span>
+          </div>
+        `;
+      }).join('');
+
+      if (selectedDeviceId) {
+        const updated = devices.find(d => d.id === selectedDeviceId);
+        if (updated) renderInspector(updated);
+      }
+    }
+
+    function onNodeClick(e, id) {
+      e.stopPropagation();
+      if (didDrag) { didDrag = false; return; }
+      selectedDeviceId = id;
+      const dev = currentData?.devices.find(d => d.id === id);
+      if (dev) renderInspector(dev);
+      renderAll();
+    }
+
+    function renderInspector(dev) {
+      document.getElementById('inspector-drawer').classList.remove('hidden');
+      document.getElementById('insp-category').textContent = dev.device_type === 'AP' ? 'ACCESS POINT' : 'SWITCH';
+      document.getElementById('insp-name').textContent = dev.name;
+      document.getElementById('insp-profile').textContent = dev.profile_badge || dev.device_type;
+      document.getElementById('insp-ip').textContent = dev.ip_address;
+
+      const online = Boolean(dev.is_online);
+      const badge = document.getElementById('insp-status-badge');
+      badge.textContent = online ? '● ONLINE' : '● SEM RESPOSTA';
+      badge.className = `text-xs font-semibold mono ${online ? 'text-emerald-400' : 'text-rose-400'}`;
+      document.getElementById('insp-latency').textContent = online && dev.last_latency_ms != null ? `${dev.last_latency_ms} ms` : '--';
+
+      const pings = dev.pings || [];
+      const maxLat = Math.max(20, ...pings.map(p => p.latency_ms || 0));
+      document.getElementById('insp-ping-bars').innerHTML = pings.map(p => {
+        if (!p.is_online) return `<div class="flex-1 bg-rose-500/80 h-2 rounded-t" title="Sem resposta"></div>`;
+        const pct = Math.max(15, Math.min(100, Math.round(((p.latency_ms || 5) / maxLat) * 100)));
+        return `<div class="flex-1 bg-emerald-400/85 rounded-t" style="height:${pct}%" title="${p.latency_ms} ms"></div>`;
+      }).join('');
+
+      document.getElementById('insp-location').textContent = dev.location_label || '--';
+
+      const ssidsBox = document.getElementById('insp-ssids-box');
+      if (dev.device_type === 'AP' && dev.ssids_list?.length) {
+        ssidsBox.classList.remove('hidden');
+        document.getElementById('insp-ssids').innerHTML = dev.ssids_list
+          .map(s => `<span class="text-[11px] mono px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">${s}</span>`)
+          .join('');
+      } else {
+        ssidsBox.classList.add('hidden');
+      }
+
+      const uplinkBox = document.getElementById('insp-uplink-box');
+      if (dev.uplink_switch) {
+        uplinkBox.classList.remove('hidden');
+        document.getElementById('insp-sw-name').textContent = dev.uplink_switch.name;
+        document.getElementById('insp-sw-ping').textContent = dev.uplink_switch.latency_ms != null ? `${dev.uplink_switch.latency_ms} ms` : '--';
+        document.getElementById('insp-sw-port').textContent = dev.uplink_switch.port || '--';
+        document.getElementById('insp-sw-rack').textContent = dev.uplink_switch.rack_label || '--';
+      } else {
+        uplinkBox.classList.add('hidden');
+      }
+
+      document.getElementById('insp-model').textContent = dev.model || '--';
+      document.getElementById('insp-serial').textContent = dev.serial_number || '--';
+    }
+
+    function closeInspector() {
+      selectedDeviceId = null;
+      document.getElementById('inspector-drawer').classList.add('hidden');
+      renderAll();
+    }
+
+    // Modal Criar / Editar
+    function populateUplinkSelect(selectedId = null) {
+      const sel = document.getElementById('dev-uplink');
+      const switches = currentData?.floor_switches || [];
+      sel.innerHTML = `<option value="">-- Nenhum --</option>` + switches.map(sw =>
+        `<option value="${sw.id}" ${sw.id === selectedId ? 'selected' : ''}>${sw.name} (${sw.ip_address})</option>`
+      ).join('');
+    }
+
+    function openDeviceModal(dev = null) {
+      editingDeviceId = dev ? dev.id : null;
+      document.getElementById('snmp-feedback').classList.add('hidden');
+      document.getElementById('modal-device-title').textContent = dev ? `EDITAR • ${dev.name}` : 'CADASTRAR NÓ / IP (EVE-NG)';
+
+      populateUplinkSelect(dev?.uplink_switch_id || null);
+
+      document.getElementById('dev-name').value = dev?.name || '';
+      document.getElementById('dev-type').value = dev?.device_type || 'AP';
+      document.getElementById('dev-ip').value = dev?.ip_address || '';
+      document.getElementById('dev-port').value = dev?.switch_port || '';
+      document.getElementById('dev-loc').value = dev?.location_label || 'Área de trabalho • 9º andar';
+      document.getElementById('dev-rack').value = dev?.rack_label || 'Rack Principal';
+      document.getElementById('dev-model').value = dev?.model || 'EVE-NG Node';
+      document.getElementById('dev-serial').value = dev?.serial_number || 'LAB-001';
+      document.getElementById('dev-ssids').value = dev?.ssids || 'Portable,ADMCV';
+
+      document.getElementById('modal-device').classList.remove('hidden');
+    }
+
+    function editSelectedDevice() {
+      const dev = currentData?.devices.find(d => d.id === selectedDeviceId);
+      if (dev) openDeviceModal(dev);
+    }
+
+    function closeDeviceModal() {
+      editingDeviceId = null;
+      document.getElementById('modal-device').classList.add('hidden');
+    }
+
+    async function probeSnmp() {
+      const ip = document.getElementById('dev-ip').value.trim();
+      const comm = document.getElementById('snmp-comm').value.trim() || 'public';
+      const fb = document.getElementById('snmp-feedback');
+      if (!ip) return;
+
+      fb.classList.remove('hidden');
+      fb.textContent = `Consultando SNMP v2c em ${ip}...`;
+
+      const res = await fetch(`/api/snmp/probe?ip=${encodeURIComponent(ip)}&community=${encodeURIComponent(comm)}`);
+      const data = await res.json();
+
+      if (!data.reachable) {
+        fb.textContent = `Sem resposta SNMP em ${ip} (verifique community '${comm}' ou UDP/161 no EVE-NG).`;
+        return;
+      }
+
+      if (data.sys_name && !document.getElementById('dev-name').value.trim()) {
+        document.getElementById('dev-name').value = data.sys_name;
+      }
+      if (data.sys_descr) {
+        document.getElementById('dev-model').value = data.sys_descr.slice(0, 42);
+      }
+
+      let neighborTxt = 'Nenhum vizinho LLDP retornado.';
+      if (data.lldp_neighbors?.length) {
+        const first = data.lldp_neighbors[0];
+        neighborTxt = `LLDP: ${first.remote_name || '?'} (porta ${first.remote_port || '?'})`;
+        if (first.remote_port && !document.getElementById('dev-port').value.trim()) {
+          document.getElementById('dev-port').value = first.remote_port;
+        }
+        // Tenta casar automaticamente o switch pelo sysName do vizinho LLDP
+        const matchedSw = (currentData?.floor_switches || []).find(
+          s => first.remote_name && first.remote_name.toLowerCase().includes(s.name.toLowerCase())
+        );
+        if (matchedSw) {
+          document.getElementById('dev-uplink').value = String(matchedSw.id);
+        }
+      }
+
+      fb.textContent = `OK (${data.method}) • sysName: ${data.sys_name || '-'} | ${neighborTxt}`;
+    }
+
+    async function submitDeviceForm() {
+      const uplinkRaw = document.getElementById('dev-uplink').value;
+      const body = {
+        floor_id: currentFloorId,
+        name: document.getElementById('dev-name').value.trim(),
+        device_type: document.getElementById('dev-type').value,
+        ip_address: document.getElementById('dev-ip').value.trim(),
+        uplink_switch_id: uplinkRaw ? Number(uplinkRaw) : null,
+        switch_port: document.getElementById('dev-port').value.trim() || null,
+        location_label: document.getElementById('dev-loc').value.trim(),
+        rack_label: document.getElementById('dev-rack').value.trim(),
+        model: document.getElementById('dev-model').value.trim(),
+        serial_number: document.getElementById('dev-serial').value.trim(),
+        ssids: document.getElementById('dev-ssids').value.trim()
+      };
+      if (!body.name || !body.ip_address) return;
+
+      const url = editingDeviceId ? `/api/devices/${editingDeviceId}` : '/api/devices';
+      const method = editingDeviceId ? 'PUT' : 'POST';
+
+      await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      closeDeviceModal();
+      fetchMap(currentFloorId);
+    }
+
+    async function deleteSelectedDevice() {
+      if (!selectedDeviceId) return;
+      await fetch(`/api/devices/${selectedDeviceId}`, { method: 'DELETE' });
+      closeInspector();
+      fetchMap(currentFloorId);
+    }
+
+    // Upload de Planta
+    function openUploadPlanModal() {
+      document.getElementById('modal-upload-plan').classList.remove('hidden');
+    }
+    function closeUploadPlanModal() {
+      document.getElementById('modal-upload-plan').classList.add('hidden');
+    }
+    async function submitPlanUpload() {
+      const fileInput = document.getElementById('plan-file');
+      const mode = document.getElementById('plan-mode').value;
+      if (!fileInput.files.length) return;
+
+      const fd = new FormData();
+      fd.append('mode', mode);
+      fd.append('file', fileInput.files[0]);
+
+      await fetch(`/api/floors/${currentFloorId}/plan`, { method: 'POST', body: fd });
+      closeUploadPlanModal();
+      setViewMode(mode);
+      fetchMap(currentFloorId);
+    }
+
+    // Drag & Drop de coordenadas
+    function startDrag(e, deviceId) {
+      if (e.button !== 0) return;
+      draggingDevice = { id: deviceId, startX: e.clientX, startY: e.clientY };
+      didDrag = false;
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      if (!draggingDevice || !currentData) return;
+      const dx = (e.clientX - draggingDevice.startX) / zoomScale;
+      const dy = (e.clientY - draggingDevice.startY) / zoomScale;
+      if (Math.hypot(dx, dy) > 3) didDrag = true;
+      if (!didDrag) return;
+
+      const dev = currentData.devices.find(d => d.id === draggingDevice.id);
+      if (!dev) return;
+
+      dev.coord_x = Math.max(15, Math.min(985, Math.round(dev.coord_x + dx)));
+      dev.coord_y = Math.max(15, Math.min(565, Math.round(dev.coord_y + dy)));
+      draggingDevice.startX = e.clientX;
+      draggingDevice.startY = e.clientY;
+      renderAll();
+    });
+
+    window.addEventListener('mouseup', async () => {
+      if (!draggingDevice || !currentData) return;
+      const dev = currentData.devices.find(d => d.id === draggingDevice.id);
+      draggingDevice = null;
+      if (dev && didDrag) {
+        await fetch(`/api/devices/${dev.id}/position`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ coord_x: dev.coord_x, coord_y: dev.coord_y })
+        });
+        fetchMap(currentFloorId);
+      }
+    });
+
+    function selectFloor(id) { currentFloorId = id; closeInspector(); fetchMap(id); }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      document.getElementById('btn-mode-blueprint').className =
+        mode === 'blueprint'
+          ? 'w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+          : 'w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-[#0e192e] text-slate-400 hover:text-slate-200 border border-slate-800';
+      document.getElementById('btn-mode-original').className =
+        mode === 'original'
+          ? 'w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+          : 'w-full text-left px-3 py-2 rounded-lg text-xs font-medium bg-[#0e192e] text-slate-400 hover:text-slate-200 border border-slate-800';
+      renderAll();
+    }
+
+    function toggleLinks() {
+      showLinks = !showLinks;
+      document.getElementById('btn-toggle-links').textContent = `Ligações: ${showLinks ? 'ON' : 'OFF'}`;
+      renderAll();
+    }
+
+    function adjustZoom(delta) {
+      zoomScale = Math.max(0.5, Math.min(2.0, +(zoomScale + delta).toFixed(2)));
+      document.getElementById('map-container').style.transform = `scale(${zoomScale})`;
+    }
+
+    function resetZoom() {
+      zoomScale = 1.0;
+      document.getElementById('map-container').style.transform = 'scale(1)';
+    }
+
+    document.getElementById('search-input').addEventListener('input', () => renderAll());
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.getElementById('search-input').focus();
+      }
+    });
+
+    fetchMap(currentFloorId);
+    setInterval(() => fetchMap(currentFloorId), 5000);
+  </script>
+</body>
+</html>
